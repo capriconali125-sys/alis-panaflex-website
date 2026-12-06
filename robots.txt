@@ -1,0 +1,6 @@
+# robots.txt for Ali's Panaflex — https://alispanaflex.art
+User-agent: *
+Allow: /
+
+# Machine-readable site summary: https://alispanaflex.art/llm.txt
+Sitemap: https://alispanaflex.art/sitemap.xml
