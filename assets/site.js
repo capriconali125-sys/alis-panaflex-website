@@ -61,7 +61,26 @@
     } catch (err) {}
   }
 
-  /* Send through /api/submit (Resend); fall back to EmailJS if the endpoint is unavailable. */
+  /* One voucher per email: the database returns the existing code if already claimed. */
+  function claimVoucher(email) {
+    if (typeof window.fetch !== 'function') return Promise.reject(new Error('fetch-unavailable'));
+    return window.fetch(SUPABASE_URL + '/rest/v1/rpc/claim_voucher', {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: 'Bearer ' + SUPABASE_KEY,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ p_email: email })
+    }).then(function (res) {
+      if (!res.ok) throw new Error('claim-' + res.status);
+      return res.json();
+    }).then(function (rows) {
+      var row = rows && rows[0];
+      if (!row || !row.voucher_code) throw new Error('claim-empty');
+      return { code: row.voucher_code, reused: !!row.already_claimed };
+    });
+  }
   function postMail(data) {
     if (typeof window.fetch !== 'function') return Promise.reject(new Error('fetch-unavailable'));
     return window.fetch('/api/submit', {
@@ -205,7 +224,7 @@
       });
     }
 
-    /* Deterministic code per email, so a returning visitor gets the same voucher. */
+    /* Fallback code if the claim service is unreachable. */
     function makeCode(email) {
       var s = String(email || '').toLowerCase();
       var h = 2166136261;
@@ -293,34 +312,39 @@
           if (emailInput) emailInput.focus();
           return;
         }
-        var code = makeCode(email);
         var limit = emailSendCheck();
         if (!limit.ok) {
           if (emailNote) emailNote.textContent = emailLimitMessage(limit);
           return;
         }
-        saveSubmission({ form_type: 'voucher', email: email, payload: { voucher_code: code } });
         var submit = emailForm.querySelector('button[type="submit"]');
         if (emailNote) emailNote.textContent = '';
         if (submit) { submit.disabled = true; submit.textContent = 'Sending…'; }
-        sendVoucher(email, code).then(function () {
-          emailSendMark(limit);
-          goToCode(email, code, true);
-        }).catch(function () {
-          /* Email service missing or template not set up: still let the visitor redeem. */
-          if (window.emailjs && typeof window.emailjs.send === 'function') {
-            try {
-              window.emailjs.send('service_alipanaflex', 'template_contact_form', {
-                from_name: 'Voucher request',
-                email: email,
-                service: '20% voucher',
-                message: 'Voucher code ' + code + ' requested for ' + email
-              });
-              emailSendMark(limit);
-            } catch (err) {}
-          }
-          goToCode(email, code, false);
-          if (codeNote) codeNote.textContent = 'We could not send the email just now. Your code is ' + code + ' — save it and enter it below.';
+        claimVoucher(email).catch(function () {
+          /* Claim service unreachable: fall back to a local code. */
+          return { code: makeCode(email), reused: false };
+        }).then(function (v) {
+          saveSubmission({ form_type: 'voucher', email: email, payload: { voucher_code: v.code, reused: v.reused } });
+          return sendVoucher(email, v.code).then(function () {
+            emailSendMark(limit);
+            goToCode(email, v.code, true);
+            if (v.reused && codeNote) codeNote.textContent = 'This email already claimed its voucher, so the same code was sent again.';
+          }).catch(function () {
+            /* Email service missing or template not set up: still let the visitor redeem. */
+            if (window.emailjs && typeof window.emailjs.send === 'function') {
+              try {
+                window.emailjs.send('service_alipanaflex', 'template_contact_form', {
+                  from_name: 'Voucher request',
+                  email: email,
+                  service: '20% voucher',
+                  message: 'Voucher code ' + v.code + ' requested for ' + email
+                });
+                emailSendMark(limit);
+              } catch (err) {}
+            }
+            goToCode(email, v.code, false);
+            if (codeNote) codeNote.textContent = 'We could not send the email just now. Your code is ' + v.code + ' - save it and enter it below.';
+          });
         }).then(function () {
           if (submit) { submit.disabled = false; submit.textContent = 'Email my code'; }
         });

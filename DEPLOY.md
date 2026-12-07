@@ -102,6 +102,12 @@ That key is meant to be public; RLS is what protects the data. The
 **service_role key** must never appear in the site - it is only for a server
 function or the dashboard.
 
+Vouchers are also enforced in the database: `public.voucher_claims` (one row per
+email) plus the `public.claim_voucher(email)` function. It returns the existing
+code if that email already claimed a voucher, otherwise it creates a random
+unique `AP20-XXXX` code. The browser calls it through `/rest/v1/rpc/claim_voucher`;
+the table itself is not readable with the public key.
+
 ---
 
 ## 4. Connecting both to the forms
