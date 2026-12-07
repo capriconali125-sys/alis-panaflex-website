@@ -78,7 +78,7 @@ export default async function handler(req, res) {
 
   const key = process.env.RESEND_API_KEY;
   const from = process.env.MAIL_FROM;
-  const to = process.env.MAIL_TO || TO_DEFAULT;
+  const shopInbox = process.env.MAIL_TO || TO_DEFAULT;
 
   const body = req.body || {};
   const kind = lim(body.kind, 20);
@@ -151,7 +151,7 @@ export default async function handler(req, res) {
     const resend = new Resend(key);
     const { error } = await resend.emails.send({
       from,
-      to,
+      to: kind === 'voucher' ? email : shopInbox,
       subject: mail.subject,
       text,
       html: renderEmail(mail),

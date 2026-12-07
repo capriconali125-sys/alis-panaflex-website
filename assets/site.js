@@ -81,6 +81,22 @@
       return { code: row.voucher_code, reused: !!row.already_claimed };
     });
   }
+  /* Check a voucher code against the database (returns true/false). */
+  function verifyVoucher(code) {
+    if (typeof window.fetch !== 'function') return Promise.reject(new Error('fetch-unavailable'));
+    return window.fetch(SUPABASE_URL + '/rest/v1/rpc/verify_voucher', {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: 'Bearer ' + SUPABASE_KEY,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ p_code: code })
+    }).then(function (res) {
+      if (!res.ok) throw new Error('verify-' + res.status);
+      return res.json();
+    }).then(function (found) { return found === true; });
+  }
   function postMail(data) {
     if (typeof window.fetch !== 'function') return Promise.reject(new Error('fetch-unavailable'));
     return window.fetch('/api/submit', {
@@ -197,6 +213,7 @@
     var resendBtn = $('#discountResend', popup);
     var changeBtn = $('#discountChangeEmail', popup);
     var winCode = $('#discountWinCode', popup);
+    var winLabel = $('#discountWinLabel', popup);
     var waBtn = $('#discountWa', popup);
     var lastFocus = null;
     var shown = false;
@@ -276,9 +293,7 @@
       document.body.classList.add('is-locked');
       readStore();
       if (state.code) {
-        if (sentTo) sentTo.textContent = state.email || 'your inbox';
-        step('code');
-        setTimeout(function () { if (codeInput) codeInput.focus(); }, 140);
+        showWin(state.code, true, false);
       } else {
         if (emailInput && state.email) emailInput.value = state.email;
         step('email');
@@ -327,8 +342,14 @@
           saveSubmission({ form_type: 'voucher', email: email, payload: { voucher_code: v.code, reused: v.reused } });
           return sendVoucher(email, v.code).then(function () {
             emailSendMark(limit);
-            goToCode(email, v.code, true);
-            if (v.reused && codeNote) codeNote.textContent = 'This email already claimed its voucher, so the same code was sent again.';
+            if (v.reused) {
+              state.email = email;
+              state.code = v.code;
+              saveStore();
+              showWin(v.code, true, false);
+            } else {
+              goToCode(email, v.code, true);
+            }
           }).catch(function () {
             /* Email service missing or template not set up: still let the visitor redeem. */
             if (window.emailjs && typeof window.emailjs.send === 'function') {
@@ -388,27 +409,42 @@
       codeForm.addEventListener('submit', function (e) {
         e.preventDefault();
         var value = (codeInput && codeInput.value || '').trim().toUpperCase().replace(/\s+/g, '');
-        var valid = value && (value === state.code || /^AP20-[A-Z0-9]{4}$/.test(value));
-        if (!valid) {
-          if (codeNote) codeNote.textContent = 'That code does not look right. Check the email and try again.';
+        if (!value) {
+          if (codeNote) codeNote.textContent = 'Enter the code from your email.';
           if (codeInput) codeInput.focus();
           return;
         }
-        if (codeNote) codeNote.textContent = '';
-        reveal(value);
+        function accept(code) {
+          state.code = code;
+          saveStore();
+          if (codeNote) codeNote.textContent = '';
+          reveal(code);
+        }
+        if (state.code && value === state.code) { accept(value); return; }
+        verifyVoucher(value).then(function (found) {
+          if (found) { accept(value); return; }
+          if (codeNote) codeNote.textContent = 'That code was not found. Check the email and try again.';
+          if (codeInput) codeInput.focus();
+        }).catch(function () {
+          if (/^AP20-[A-Z0-9]{4}$/.test(value)) { accept(value); return; }
+          if (codeNote) codeNote.textContent = 'Could not check the code right now. Please try again.';
+        });
       });
     }
 
-    function reveal(code) {
-      if (winCode) winCode.textContent = code;
-      if (waBtn) {
-        waBtn.href = 'https://wa.me/923153281391?text=' + encodeURIComponent(
-          "Hi Ali's Panaflex, I have voucher " + code + ' for 20% off. Can I use it on my order?'
-        );
-      }
-      step('win');
-      celebrate();
+    function waHref(code) {
+      return 'https://wa.me/923153281391?text=' + encodeURIComponent(
+        "Hi Ali's Panaflex, I have voucher " + code + ' for 20% off. Can I use it on my order?'
+      );
     }
+    function showWin(code, reused, withConfetti) {
+      if (winCode) winCode.textContent = code;
+      if (winLabel) winLabel.textContent = reused ? 'You already claimed your voucher' : 'Voucher unlocked';
+      if (waBtn) waBtn.href = waHref(code);
+      step('win');
+      if (withConfetti) celebrate();
+    }
+    function reveal(code) { showWin(code, false, true); }
 
     /* ---------- gift pop sound (WebAudio, no files) ---------- */
     function playPop() {
