@@ -61,6 +61,27 @@
     } catch (err) {}
   }
 
+  /* Send through /api/submit (Resend); fall back to EmailJS if the endpoint is unavailable. */
+  function postMail(data) {
+    if (typeof window.fetch !== 'function') return Promise.reject(new Error('fetch-unavailable'));
+    return window.fetch('/api/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    }).then(function (res) {
+      if (!res.ok) throw new Error('mail-api-' + res.status);
+      return res;
+    });
+  }
+  function deliverMail(apiData, templateId, templateData) {
+    return postMail(apiData).catch(function (err) {
+      if (templateId && window.emailjs && typeof window.emailjs.send === 'function') {
+        return window.emailjs.send('service_alipanaflex', templateId, templateData);
+      }
+      throw err;
+    });
+  }
+
   /* ---------- branded page loader ---------- */
   function initLoader() {
     var el = document.getElementById('siteLoader');
@@ -202,10 +223,11 @@
     }
 
     function sendVoucher(email, code) {
-      if (!window.emailjs || typeof window.emailjs.send !== 'function') {
-        return Promise.reject(new Error('emailjs-unavailable'));
-      }
-      return window.emailjs.send('service_alipanaflex', TEMPLATE, {
+      return deliverMail({
+        kind: 'voucher',
+        email: email,
+        code: code
+      }, TEMPLATE, {
         to_email: email,
         email: email,
         to_name: email.split('@')[0],
@@ -679,7 +701,7 @@
         if (firstBad) firstBad.focus();
         return;
       }
-      if (typeof window.emailjs === 'undefined') {
+      if (typeof window.fetch !== 'function' && typeof window.emailjs === 'undefined') {
         setStatus(status, 'The message service could not load. Please call 0315-3281391 or WhatsApp us instead.', true);
         return;
       }
@@ -691,7 +713,13 @@
 
       buttonLoading(submit, true);
       try {
-        await window.emailjs.send('service_alipanaflex', 'template_contact_form', {
+        await deliverMail({
+          kind: 'contact',
+          name: name,
+          phone: phone,
+          service: service || 'General enquiry',
+          message: message
+        }, 'template_contact_form', {
           from_name: name,
           phone: phone,
           service: service || 'General enquiry',
@@ -709,7 +737,7 @@
         form.reset();
         trackLead(service, 'contact');
       } catch (err) {
-        console.error('EmailJS contact error:', err);
+        console.error('Contact send error:', err);
         setStatus(status, 'Something went wrong while sending. Please call 0315-3281391 or message us on WhatsApp.', true);
       } finally {
         buttonLoading(submit, false);
@@ -800,7 +828,7 @@
         if (firstBad) firstBad.focus();
         return;
       }
-      if (typeof window.emailjs === 'undefined') {
+      if (typeof window.fetch !== 'function' && typeof window.emailjs === 'undefined') {
         setStatus(status, 'The quote service could not load. Please call 0315-3281391 or WhatsApp us instead.', true);
         return;
       }
@@ -814,7 +842,17 @@
       if (selectedFile) message += '\n\nDesign file selected: ' + selectedFile.name + ' (to be shared on WhatsApp).';
       buttonLoading(submit, true, 'Sending brief…');
       try {
-        await window.emailjs.send('service_alipanaflex', 'template_contact_form', {
+        await deliverMail({
+          kind: 'quote',
+          name: fullName,
+          email: email,
+          phone: phone,
+          service: service,
+          quantity: quantity,
+          business: business,
+          design_file: selectedFile ? selectedFile.name : '',
+          message: message
+        }, 'template_contact_form', {
           from_name: fullName,
           email: email,
           phone: phone,
@@ -842,7 +880,7 @@
         renderFile(null);
         trackLead(service, 'quote');
       } catch (err) {
-        console.error('EmailJS quote error:', err);
+        console.error('Quote send error:', err);
         setStatus(status, 'We could not send the brief. Please call 0315-3281391 or WhatsApp us.', true);
       } finally {
         buttonLoading(submit, false);

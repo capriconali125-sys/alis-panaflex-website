@@ -173,14 +173,16 @@ fetch('/api/submit', {
 ### Environment variables (Vercel → Project → Settings → Environment Variables)
 | Name | Value | Where |
 | --- | --- | --- |
-| `SUPABASE_URL` | `https://xxxx.supabase.co` | server |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service_role key | server (secret) |
 | `RESEND_API_KEY` | `re_...` | server (secret) |
 | `MAIL_FROM` | `Ali's Panaflex <hello@alispanaflex.art>` | server |
-| `MAIL_TO` | `capriconali125@gmail.com` | server |
+| `MAIL_TO` | `capriconali125@gmail.com` (optional, this is the default) | server |
 
-Never put the service_role key or the Resend key in HTML/JS that ships to the browser.
-Redeploy after adding or changing variables.
+The Supabase keys are not needed by the function: the browser writes rows with the
+publishable key and RLS. Never put the service_role key or the Resend key in
+HTML/JS that ships to the browser. Redeploy after adding or changing variables.
+
+`api/submit.js` is already in the repo, and the site tries it first, falling back to
+EmailJS automatically if the endpoint is unavailable or not configured.
 
 ### What to send me when you want this wired
 - Supabase project URL (and where to put the service role key: Vercel env only).
