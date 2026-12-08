@@ -155,7 +155,8 @@ export default async function handler(req, res) {
       subject: mail.subject,
       text,
       html: renderEmail(mail),
-      ...(replyTo ? { replyTo } : {})
+      ...(replyTo ? { replyTo } : {}),
+      ...(kind === 'voucher' && shopInbox ? { cc: [shopInbox] } : {})
     });
     if (error) return res.status(502).json({ error: 'send-failed' });
     return res.status(200).json({ ok: true });
